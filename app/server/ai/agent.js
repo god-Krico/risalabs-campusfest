@@ -104,7 +104,7 @@ let geminiCandidates = null;              // ranked model names from ListModels
 const cooldown = new Map();               // model -> time until which it is skipped (overloaded / rate-limited)
 export function geminiModelName() { return geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash'; }
 const geminiScore = (n) => {
-  const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const v = /latest/.test(n) ? 2.4 : parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
   // prefer stable 'flash' models (fast, free-tier friendly); non-flash / pro / codename models often have no free quota
   return v * 100 + (/flash/.test(n) ? 0 : -1000) + (/pro/.test(n) ? -500 : 0) + (/lite/.test(n) ? -15 : 0) + (/preview|exp|tts|image|live|audio|thinking|embedding|robotics|omni|transcribe|computer|customtools/.test(n) ? -600 : 0);
 };
@@ -127,17 +127,29 @@ async function discoverGeminiModel() {
   console.log(`[ai] Gemini model "${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}" unavailable; using "${geminiModel}"`);
   return geminiModel;
 }
-// Failover when a model is overloaded (503), rate-limited (429) or erroring (500): skip it for 5 minutes and use the
-// next-best available model. Returns the new model name, or null if there is nothing else to try.
+// Failover when a model is overloaded (503), out of free quota (429), erroring (500) or hanging: skip it for 5 minutes,
+// then PROBE the remaining candidates with a tiny request and switch to the first one that actually answers (HTTP 200).
+// Free-tier quotas differ per model, so probing is the only reliable way to find one this key may use right now.
+async function probeGemini(model) {
+  try {
+    const r = await timedFetch(`${GEMINI_BASE()}/v1beta/models/${model}:generateContent`, { method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }], generationConfig: { maxOutputTokens: 5 } }) }, Date.now() + 6000);
+    return r.status;
+  } catch { return 'timeout'; }
+}
 async function failoverGeminiModel(bad) {
-  cooldown.set(bad, Date.now() + 5 * 60000);
+  if (bad) cooldown.set(bad, Date.now() + 5 * 60000);
   let list;
   try { list = await loadGeminiCandidates(); } catch { return null; }
-  const next = list.find((m) => m !== bad && !(cooldown.get(m) > Date.now()));
-  if (!next) return null;
-  console.log(`[ai] Gemini "${bad}" busy; failing over to "${next}"`);
-  geminiModel = next;
-  return next;
+  for (const m of list) {
+    if (m === bad || cooldown.get(m) > Date.now()) continue;
+    const st = await probeGemini(m);
+    if (st === 200) { console.log(`[ai] Gemini "${bad}" unavailable; switched to "${m}" (probe OK)`); geminiModel = m; return m; }
+    cooldown.set(m, Date.now() + 5 * 60000);
+    console.log(`[ai] probe ${m}: ${st}`);
+  }
+  return null;
 }
 const geminiTools = () => [{ functionDeclarations: TOOL_DEFS.map((t) => (Object.keys(t.parameters.properties || {}).length
   ? { name: t.name, description: t.description, parameters: t.parameters } : { name: t.name, description: t.description })) }];
@@ -286,5 +298,12 @@ export async function diagnoseLLM() {
       out[name] = { status: r.status, ms: Date.now() - t, model: geminiModelName(), result: summary };
     } catch (e) { out[name] = { error: e.message, ms: Date.now() - t }; }
   }
+  // probe every flash candidate once so you can see which models this key may use right now
+  try {
+    const list = await loadGeminiCandidates();
+    out.probe = {};
+    for (const m of list.slice(0, 10)) out.probe[m] = await probeGemini(m);
+    out.recommended = Object.keys(out.probe).find((m) => out.probe[m] === 200) || null;
+  } catch (e) { out.probe = { error: e.message }; }
   return out;
 }
