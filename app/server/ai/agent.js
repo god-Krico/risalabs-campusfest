@@ -100,23 +100,43 @@ async function anthropicLoop(history, edition, ctx, deadline) {
 // (ListModels) and switch to the newest "flash" model that supports generateContent. The choice is cached for the process.
 const GEMINI_BASE = () => process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com';
 let geminiModel = null;
+let geminiCandidates = null;              // ranked model names from ListModels
+const cooldown = new Map();               // model -> time until which it is skipped (overloaded / rate-limited)
 export function geminiModelName() { return geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash'; }
-export function pickGeminiModel(models) {
-  const ok = (models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''));
-  const score = (n) => {
-    const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-    return v * 100 + (/flash/.test(n) ? 20 : 0) + (/lite|preview|exp|tts|image|live|audio|thinking/.test(n) ? -30 : 0) + (/latest/.test(n) ? 5 : 0);
-  };
-  return ok.filter((n) => /^gemini/.test(n)).sort((a, b) => score(b) - score(a))[0] || null;
+const geminiScore = (n) => {
+  const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  return v * 100 + (/flash/.test(n) ? 20 : 0) + (/lite/.test(n) ? -15 : 0) + (/preview|exp|tts|image|live|audio|thinking|embedding|robotics/.test(n) ? -60 : 0) + (/latest/.test(n) ? 5 : 0);
+};
+export function rankGeminiModels(models) {
+  return (models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''))
+    .filter((n) => /^gemini/.test(n) && !/tts|image|embedding|live|audio|robotics/.test(n)).sort((a, b) => geminiScore(b) - geminiScore(a));
+}
+export function pickGeminiModel(models) { return rankGeminiModels(models)[0] || null; }
+async function loadGeminiCandidates() {
+  if (geminiCandidates) return geminiCandidates;
+  const res = await timedFetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } }, Date.now() + 8000);
+  if (!res.ok) throw new Error(`Gemini ListModels ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  geminiCandidates = rankGeminiModels((await res.json()).models);
+  if (!geminiCandidates.length) throw new Error('Gemini: no model with generateContent is available for this API key');
+  return geminiCandidates;
 }
 async function discoverGeminiModel() {
-  const res = await timedFetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } }, Date.now() + 10000);
-  if (!res.ok) throw new Error(`Gemini ListModels ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const pick = pickGeminiModel((await res.json()).models);
-  if (!pick) throw new Error('Gemini: no model with generateContent is available for this API key');
-  geminiModel = pick;
-  console.log(`[ai] Gemini model "${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}" unavailable; using "${pick}"`);
-  return pick;
+  const list = await loadGeminiCandidates();
+  geminiModel = list.find((m) => !(cooldown.get(m) > Date.now())) || list[0];
+  console.log(`[ai] Gemini model "${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}" unavailable; using "${geminiModel}"`);
+  return geminiModel;
+}
+// Failover when a model is overloaded (503), rate-limited (429) or erroring (500): skip it for 5 minutes and use the
+// next-best available model. Returns the new model name, or null if there is nothing else to try.
+async function failoverGeminiModel(bad) {
+  cooldown.set(bad, Date.now() + 5 * 60000);
+  let list;
+  try { list = await loadGeminiCandidates(); } catch { return null; }
+  const next = list.find((m) => m !== bad && !(cooldown.get(m) > Date.now()));
+  if (!next) return null;
+  console.log(`[ai] Gemini "${bad}" busy; failing over to "${next}"`);
+  geminiModel = next;
+  return next;
 }
 const geminiTools = () => [{ functionDeclarations: TOOL_DEFS.map((t) => (Object.keys(t.parameters.properties || {}).length
   ? { name: t.name, description: t.description, parameters: t.parameters } : { name: t.name, description: t.description })) }];
@@ -139,7 +159,7 @@ function geminiGenConfig(model) {
 async function geminiLoop(history, edition, ctx, deadline) {
   const contents = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   const calls = [];
-  let retried = false;
+  let retried = false, switches = 0;
   for (let step = 0; step < MAX_STEPS; step++) {
     if (Date.now() > deadline) throw new Error(`LLM took longer than ${TOTAL_TIMEOUT_MS / 1000} s`);
     const model = geminiModelName();
@@ -155,7 +175,12 @@ async function geminiLoop(history, edition, ctx, deadline) {
       if (/thinking/i.test(txt)) { thinkIdx++; step--; continue; }
       throw new Error(`Gemini API 400 (${model}): ${txt.slice(0, 300)}`);
     }
+    if ([429, 500, 503].includes(res.status) && switches < 2 && Date.now() < deadline - 3000) {
+      const next = await failoverGeminiModel(model);
+      if (next) { switches++; step--; continue; }
+    }
     if (res.status === 429) throw new Error(`Gemini rate limit (429) on ${model}: free-tier quota reached, try again in a minute or set GEMINI_MODEL to a lighter model`);
+    if (res.status === 503) throw new Error(`Gemini overloaded (503) on ${model} and no other model was free; try again shortly`);
     if (!res.ok) throw new Error(`Gemini API ${res.status} (${geminiModelName()}): ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
     const parts = data.candidates?.[0]?.content?.parts || [];

@@ -306,7 +306,7 @@ export function funnel(edId, { asOf, campaignId } = {}) {
   } else {
     stages.push({ key: 'projected_attendees', label: 'Projected attendees', value: C.reduce((a, x) => a + (x.projected_attendees || 0), 0), kind: 'projection' });
   }
-  for (let i = 1; i < stages.length; i++) stages[i].conv_from_prev = r4(div(stages[i].value, stages[i - 1].value));
+  for (let i = 1; i < stages.length; i++) stages[i].conv_from_prev = stages[i].kind === 'projection' ? null : r4(div(stages[i].value, stages[i - 1].value));
   return { edition: edId, as_of: o.as_of, campaign_id: campaignId || null, stages,
     note: 'Impressions/clicks/sessions are anonymous event counts (not people). Person stages are distinct external people.',
     walk_ins_unattributed: !campaignId && o.event_started ? o.totals.walk_ins : null };
