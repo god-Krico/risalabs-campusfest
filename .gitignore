@@ -1,0 +1,7 @@
+node_modules/
+app/data/
+.env
+*.db
+*.db.tmp
+submission/
+IIT Bombay - RISA Labs Growth APM Assignment.pdf

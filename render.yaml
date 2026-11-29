@@ -1,0 +1,22 @@
+# Render Blueprint: one-click deploy of the Growth Center.
+# Render dashboard -> New -> Blueprint -> pick this repo -> Apply.
+services:
+  - type: web
+    name: campusfest-growth-center
+    runtime: node
+    plan: free
+    rootDir: app
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: ALLOW_RESET
+        value: "true"
+      - key: LLM_PROVIDER
+        value: ""
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
