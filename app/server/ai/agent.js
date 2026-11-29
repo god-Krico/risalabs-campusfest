@@ -8,8 +8,8 @@ import { localAnalyst } from './local.js';
 
 const MAX_STEPS = 6;
 // Latency guards: each LLM call and the whole answer have a time limit; on timeout the local analyst answers instead.
-const CALL_TIMEOUT_MS = Number(process.env.LLM_CALL_TIMEOUT_MS) || 15000;
-const TOTAL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 25000;
+const CALL_TIMEOUT_MS = Number(process.env.LLM_CALL_TIMEOUT_MS) || 12000;
+const TOTAL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 30000;
 function timedFetch(url, opts, deadline) {
   const ms = Math.max(1000, Math.min(CALL_TIMEOUT_MS, deadline - Date.now()));
   const ac = new AbortController();
@@ -164,11 +164,21 @@ async function geminiLoop(history, edition, ctx, deadline) {
     if (Date.now() > deadline) throw new Error(`LLM took longer than ${TOTAL_TIMEOUT_MS / 1000} s`);
     const model = geminiModelName();
     const gen = geminiGenConfig(model);
-    const res = await timedFetch(`${GEMINI_BASE()}/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents, tools: geminiTools(), generationConfig: gen }),
-    }, deadline);
+    let res;
+    try {
+      res = await timedFetch(`${GEMINI_BASE()}/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents, tools: geminiTools(), generationConfig: gen }),
+      }, deadline);
+    } catch (e) {
+      // a model that hangs is treated like an overloaded one: try the next model if time allows
+      if (/timed out/.test(e.message) && switches < 2 && Date.now() < deadline - 4000) {
+        const next = await failoverGeminiModel(model);
+        if (next) { switches++; step--; continue; }
+      }
+      throw new Error(`${e.message} (${model})`);
+    }
     if (res.status === 404 && !retried) { retried = true; await discoverGeminiModel(); step--; continue; }
     if (res.status === 400 && gen.thinkingConfig) {
       const txt = await res.text();

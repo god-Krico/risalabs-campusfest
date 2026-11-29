@@ -37,7 +37,7 @@ function matchCampaigns(q, ed) {
   if (byId.length) return byId;
   const scored = camps.map((c) => {
     let s = 0;
-    const words = c.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['campaign', 'loop', 'engine', 'only'].includes(w));
+    const words = c.name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !['campaign', 'loop', 'engine', 'only', 'attendee', 'attendees', 'verified', 'attendance', 'growth', 'plus'].includes(w));
     for (const w of words) if (q.includes(w)) s += 2;
     for (const [re, chans] of ALIASES) if (re.test(q) && chans.includes(c.channel)) s += 1;
     if (q.includes(c.name.toLowerCase())) s += 5;
