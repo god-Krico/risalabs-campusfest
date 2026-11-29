@@ -257,7 +257,7 @@ export function localAnalyst({ message, edition, ctx = {}, conversationId }) {
         recs = b.recs.map(slimRec);
       }
       let chosen = recs;
-      if (camps.length) chosen = recs.filter((r) => camps.some((c) => c.id === r.campaign_id));
+      if (explicitCamps) chosen = recs.filter((r) => camps.some((c) => c.id === r.campaign_id));
       else if (/\b(first|top|that|it|this)\b/.test(q) && !/\ball\b/.test(q)) chosen = recs.slice(0, 1);
       if (/\ball\b|each|every/.test(q)) chosen = recs;
       for (const r of chosen.slice(0, 5)) {

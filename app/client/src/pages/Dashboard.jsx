@@ -6,8 +6,8 @@ import { useApp, useData } from '../App.jsx';
 import { qs, inr, num, pct, short } from '../api.js';
 import { Card, KPI, HealthBadge, Spinner, ErrorBox, Badge } from '../components/ui.jsx';
 
-const C = { indigo: '#4f46e5', sky: '#0ea5e9', emerald: '#10b981', amber: '#f59e0b', rose: '#f43f5e', slate: '#94a3b8', violet: '#8b5cf6' };
-const HCOL = { scale: C.emerald, on_track: C.sky, change: C.amber, stop: C.rose, insufficient_data: C.slate, not_started: C.slate };
+const C = { indigo: '#121212', sky: '#6d6c66', emerald: '#d9480f', amber: '#a3a198', rose: '#d9480f', slate: '#c9c7bd', violet: '#6b5b2e' };
+const HCOL = { scale: '#1f7a3a', on_track: '#121212', change: '#c9a227', stop: '#d9480f', insufficient_data: '#c9c7bd', not_started: '#c9c7bd', stopped: '#a3a198', paused: '#a3a198' };
 
 export function Funnel({ stages, walkIns }) {
   const max = Math.max(...stages.map((s) => s.value || 0), 1);
@@ -99,7 +99,7 @@ export default function Dashboard() {
             {tr.data && (
               <ResponsiveContainer>
                 <ComposedChart data={tr.data.series} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
-                  <CartesianGrid stroke="#f1f5f9" vertical={false} />
+                  <CartesianGrid stroke="#ecebe4" vertical={false} />
                   <XAxis dataKey="period" tick={{ fontSize: 10 }} tickFormatter={(v) => v.slice(5)} />
                   <YAxis yAxisId="l" tick={{ fontSize: 10 }} />
                   <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10 }} tickFormatter={short} />
@@ -121,7 +121,7 @@ export default function Dashboard() {
           <div className="h-60">
             <ResponsiveContainer>
               <BarChart data={campChart} margin={{ top: 5, right: 5, left: -10, bottom: 0 }}>
-                <CartesianGrid stroke="#f1f5f9" vertical={false} />
+                <CartesianGrid stroke="#ecebe4" vertical={false} />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 10 }} />
                 <Tooltip labelFormatter={(l, pl) => pl?.[0]?.payload.full || l} formatter={(v, n) => num(v)} />
@@ -138,7 +138,7 @@ export default function Dashboard() {
           <div className="h-60">
             <ResponsiveContainer>
               <BarChart data={budgetChart} margin={{ top: 5, right: 5, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#f1f5f9" vertical={false} />
+                <CartesianGrid stroke="#ecebe4" vertical={false} />
                 <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 10 }} tickFormatter={short} />
                 <Tooltip labelFormatter={(l, pl) => pl?.[0]?.payload.full || l} formatter={(v) => inr(v)} />

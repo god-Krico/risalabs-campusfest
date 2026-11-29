@@ -239,11 +239,20 @@ app.post('/api/admin/reset', wrap(async () => {
   return { ok: true };
 }));
 
-// ---------------------------------------------------------------- static client
+// ---------------------------------------------------------------- routes for the front end
+// "/"      -> FOOTFALL LAB interactive dossier (front page, with the embedded AI analyst)
+// "/app/"  -> Growth Center (dashboard, campaigns, tasks, AI panel)
+const dossier = path.join(APP_ROOT, '..', 'dossier');
 const dist = path.join(APP_ROOT, 'client', 'dist');
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get(/^(?!\/api).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+  app.use('/app', express.static(dist));
+  app.get(/^\/app(\/.*)?$/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+if (fs.existsSync(dossier)) {
+  app.use('/dossier', express.static(dossier));
+  app.use('/', express.static(dossier));
+} else if (fs.existsSync(dist)) {
+  app.get('/', (req, res) => res.redirect('/app/'));
 }
 
 const PORT = Number(process.env.PORT) || 3000;

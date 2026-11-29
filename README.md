@@ -4,17 +4,22 @@
 
 | Deliverable | Where |
 |---|---|
+| Interactive dossier, the front page of the live site (every number inspectable, live model, consistency checks, embedded AI analyst) | [`dossier/`](dossier) served at `/`. You can also double-click `dossier/index.html` offline; the analyst then needs the server. |
 | Three-slide strategy | [`strategy.pdf`](strategy.pdf), built by [`slides/build_slides.py`](slides/build_slides.py) |
 | Growth model (every number in the deck, README and seed comes from it) | [`model/growth_model.py`](model/growth_model.py) → [`model/model.json`](model/model.json) |
-| Working product: dashboard, campaign/task management, AI Growth Analyst | [`app/`](app) (Node + Express + SQLite, React) |
+| Working product: dashboard, campaign/task management, AI Growth Analyst | [`app/`](app) (Node + Express + SQLite, React), served at `/app/` |
 | Database schema and seed | [`app/db/schema.sql`](app/db/schema.sql), [`app/db/gen_seed.py`](app/db/gen_seed.py), [`app/db/seed/`](app/db/seed) |
 | Environment template | [`app/.env.example`](app/.env.example) |
 | Automated tests | [`app/tests/run-tests.js`](app/tests/run-tests.js) (48 checks), [`app/tests/llm-adapters.test.js`](app/tests/llm-adapters.test.js) |
 | Original datasets (untouched) | `Datasets-20261128T051026Z-1-001/Datasets/*.xlsx` |
 
-**Live demo:** **https://campusfest-growth-center-ly8o.onrender.com** (hosted on Render's free plan; the first load after an idle period takes 30 to 50 seconds while the instance wakes, and the demo data resets on restart).  
-**Source code:** https://github.com/god-Krico/risalabs-campusfest  
-**Health check:** https://campusfest-growth-center-ly8o.onrender.com/api/health shows which AI provider is active.
+**Live submission:** **https://campusfest-growth-center-ly8o.onrender.com**  
+- `/` opens the **FOOTFALL LAB** interactive dossier: the strategy as eight explorable exhibits, with the **AI Growth Analyst embedded** ([ASK THE AI] in the top bar).  
+- `/app/` opens the **Growth Center**: dashboard, campaign and task management, and the same AI panel.  
+- `/api/health` shows which AI provider is active.  
+
+The app is hosted on Render's free plan, so the first load after an idle period takes 30 to 50 seconds and the demo data resets on restart.  
+**Source code:** https://github.com/god-Krico/risalabs-campusfest
 
 ---
 
@@ -311,7 +316,7 @@ You need **Node.js 18.18 or later**. Python is only needed to regenerate the mod
 ```bash
 cd app
 npm install          # installs server + client build tools
-npm start            # http://localhost:3000; creates and seeds app/data/growth.db on first run
+npm start            # http://localhost:3000 (dossier) and http://localhost:3000/app/ (Growth Center); seeds app/data/growth.db on first run
 ```
 
 The repo already contains a built client in `app/client/dist`. To work on the UI instead, run `npm run dev` (API on :3000, Vite on :5173), then `npm run build`.

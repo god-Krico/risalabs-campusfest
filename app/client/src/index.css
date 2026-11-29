@@ -1,13 +1,30 @@
 @import "tailwindcss";
 
+/* FOOTFALL LAB look: warm paper greys, one burnt-orange accent, Plex type, square corners, no shadows */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --color-white: #fbfaf6;
+  --color-slate-50: #f6f5f0; --color-slate-100: #ecebe4; --color-slate-200: #dcdad1; --color-slate-300: #c9c7bd;
+  --color-slate-400: #a3a198; --color-slate-500: #6d6c66; --color-slate-600: #55544f; --color-slate-700: #3d3c38;
+  --color-slate-800: #262624; --color-slate-900: #121212; --color-slate-950: #0a0a0a;
+  --color-indigo-50: #fbeee6; --color-indigo-100: #f8dccc; --color-indigo-200: #f2b8a0; --color-indigo-300: #eb9a77;
+  --color-indigo-400: #e27548; --color-indigo-500: #dc5a24; --color-indigo-600: #d9480f; --color-indigo-700: #b53a0b;
+  --color-indigo-800: #8f2e09; --color-indigo-900: #6b2207;
+  --color-violet-50: #f1efe6; --color-violet-200: #d8d3bf; --color-violet-300: #c2bca4; --color-violet-700: #6b5b2e;
+  --color-sky-50: #ecebe4; --color-sky-200: #c9c7bd; --color-sky-700: #3d3c38; --color-sky-800: #262624;
+  --radius-sm: 0; --radius-md: 0; --radius-lg: 0; --radius-xl: 0; --radius-2xl: 2px;
+  --shadow-sm: none; --shadow-xl: 0 0 0 1px #121212;
 }
 html, body, #root { height: 100%; }
-body { color: #0f172a; -webkit-font-smoothing: antialiased; }
+body { color: #121212; -webkit-font-smoothing: antialiased; }
+h1, .font-semibold.text-xl { font-family: "Instrument Serif", Georgia, serif; font-weight: 400 !important; font-size: 30px !important; letter-spacing: -.01em; }
+th, .text-xs, .text-\[11px\], .text-\[10px\], table, button, input, select, label { font-family: var(--font-mono); }
+.border, .border-slate-200 { border-color: #121212 !important; }
+aside nav a, header button { font-family: var(--font-mono); letter-spacing: .04em; }
 .md table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 6px 0; }
-.md th, .md td { border: 1px solid #e2e8f0; padding: 3px 6px; text-align: left; }
-.md th { background: #f1f5f9; font-weight: 600; }
+.md th, .md td { border: 1px solid #c9c7bd; padding: 3px 6px; text-align: left; }
+.md th { background: #ecebe4; font-weight: 600; }
 .md ul { list-style: disc; padding-left: 1.1rem; margin: 4px 0; }
 .md ol { list-style: decimal; padding-left: 1.1rem; margin: 4px 0; }
 .md p { margin: 4px 0; }

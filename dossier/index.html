@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FOOTFALL LAB · Attendee growth · Ashwin Mankar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <nav class="nav" aria-label="Exhibits">
+    <div class="wrap">
+      <div class="brand" id="brand"></div>
+      <div class="navlinks" id="navlinks"></div>
+      <a class="navbtn" id="nav-app" href="/app/">[GROWTH CENTER ↗]</a>
+      <button class="navbtn acc" id="nav-ai" aria-haspopup="dialog">[ASK THE AI]</button>
+    </div>
+  </nav>
+
+  <header class="wrap">
+    <div class="hero">
+      <div class="gutter" aria-hidden="true"><span class="label" id="gutter"></span></div>
+      <div class="hero-main">
+        <div class="dateline" id="dateline"></div>
+        <h1 id="hero-q"></h1>
+        <div class="sumline" id="sumline"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap" id="exhibits"></main>
+
+  <footer class="wrap" id="footer"></footer>
+
+  <div class="drawer-bg" id="drawer-bg"></div>
+  <aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" aria-hidden="true">
+    <div class="dh"><span class="label" style="color:var(--acc2)" id="drawer-title">DETAIL</span><button class="btn" id="drawer-close" aria-label="Close detail">[X]</button></div>
+    <div class="db" id="drawer-body"></div>
+  </aside>
+  <aside class="drawer chat" id="chat" role="dialog" aria-modal="false" aria-labelledby="chat-title" aria-hidden="true">
+    <div class="dh"><span class="label" style="color:var(--acc2)" id="chat-title">AI GROWTH ANALYST</span><span><span class="label" id="chat-mode" style="color:#a9a79e"></span> <button class="btn" id="chat-close" aria-label="Close analyst">[X]</button></span></div>
+    <div class="chat-bar"><div class="seg" role="group" aria-label="Data set"><button class="btn on" data-ed="AMD27">[2027 PLAN · SIMULATED]</button><button class="btn" data-ed="CF25">[2025 · ORIGINAL DATA]</button></div><button class="btn" id="chat-new">[NEW]</button></div>
+    <div class="chat-log" id="chat-log" aria-live="polite"></div>
+    <div class="chat-sugg" id="chat-sugg"></div>
+    <form class="chat-form" id="chat-form"><label for="chat-in" class="label" style="position:absolute;left:-9999px">Message</label><input id="chat-in" autocomplete="off" placeholder="Ask about campaigns, funnel, budget, tasks…" /><button class="btn on" type="submit">[SEND]</button></form>
+  </aside>
+  <div class="tip" id="tip" role="tooltip"></div>
+
+  <noscript><p class="wrap">This dossier needs JavaScript. A static version of the strategy is in strategy.pdf.</p></noscript>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

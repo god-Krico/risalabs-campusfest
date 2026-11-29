@@ -56,8 +56,9 @@ export default function App() {
       <div className="flex h-full">
         <aside className="hidden md:flex w-56 shrink-0 flex-col bg-slate-900 text-slate-300">
           <div className="px-4 py-4 border-b border-slate-800">
-            <div className="text-white font-semibold text-[15px]">CampusFest</div>
-            <div className="text-xs text-slate-400">Growth Center · Attendee growth</div>
+            <div className="text-white font-semibold text-[13px] tracking-[.14em] font-mono">FOOTFALL LAB</div>
+            <div className="text-[10px] text-slate-400 tracking-wider">GROWTH CENTER · ATTENDEE GROWTH</div>
+            <a href="/" className="mt-2 inline-block text-[11px] text-indigo-200 hover:text-white">[← BACK TO DOSSIER]</a>
           </div>
           <nav className="flex-1 p-2 space-y-0.5">
             {NAV.map(([to, label, Icon]) => (
