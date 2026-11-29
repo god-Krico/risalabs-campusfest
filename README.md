@@ -12,7 +12,9 @@
 | Automated tests | [`app/tests/run-tests.js`](app/tests/run-tests.js) (48 checks), [`app/tests/llm-adapters.test.js`](app/tests/llm-adapters.test.js) |
 | Original datasets (untouched) | `Datasets-20261128T051026Z-1-001/Datasets/*.xlsx` |
 
-**Deployment:** I have not deployed the app, so there is no public link. Nothing in this environment let me publish a server that keeps its data. The app runs locally with two commands (see §10). §10 also says how to host it (Render or Railway, each with a persistent disk).
+**Live demo:** **https://campusfest-growth-center-ly8o.onrender.com** (hosted on Render's free plan; the first load after an idle period takes 30 to 50 seconds while the instance wakes, and the demo data resets on restart).  
+**Source code:** https://github.com/god-Krico/risalabs-campusfest  
+**Health check:** https://campusfest-growth-center-ly8o.onrender.com/api/health shows which AI provider is active.
 
 ---
 
@@ -419,7 +421,7 @@ The analyst does not use hardcoded answers, and it does not paste the dataset in
 - **Missing tracking.** Per-ambassador activity, ad-set frequency and the T-7 re-confirm rate are not in the data, so those parts of the S3, S5 and S4 rules show "insufficient data" until they are tracked.
 - **Rough early projections.** Projections early in a campaign are uncertain; they rely on the 2025 pacing curve.
 - **Single-user app.** There is no authentication or role model. The whole database is held in memory, which is fine at this size of about 5 MB.
-- **Not deployed.** See §10.
+- **Free hosting.** The live demo runs on Render's free plan: it sleeps when idle and resets to the seed data on restart (see §10).
 
 ## 14. What was reused, modified and verified
 
