@@ -105,7 +105,8 @@ const cooldown = new Map();               // model -> time until which it is ski
 export function geminiModelName() { return geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash'; }
 const geminiScore = (n) => {
   const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-  return v * 100 + (/flash/.test(n) ? 20 : 0) + (/lite/.test(n) ? -15 : 0) + (/preview|exp|tts|image|live|audio|thinking|embedding|robotics/.test(n) ? -60 : 0) + (/latest/.test(n) ? 5 : 0);
+  // prefer stable 'flash' models (fast, free-tier friendly); non-flash / pro / codename models often have no free quota
+  return v * 100 + (/flash/.test(n) ? 0 : -1000) + (/pro/.test(n) ? -500 : 0) + (/lite/.test(n) ? -15 : 0) + (/preview|exp|tts|image|live|audio|thinking|embedding|robotics|omni|transcribe|computer|customtools/.test(n) ? -600 : 0);
 };
 export function rankGeminiModels(models) {
   return (models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''))
