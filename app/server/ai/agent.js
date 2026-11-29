@@ -12,7 +12,7 @@ export function providerInfo() {
   const p = (process.env.LLM_PROVIDER || '').toLowerCase();
   if (p === 'local') return { provider: 'local', model: 'rule-based analyst' };
   if ((p === 'anthropic' || !p) && process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5' };
-  if ((p === 'gemini' || !p) && process.env.GEMINI_API_KEY) return { provider: 'gemini', model: process.env.GEMINI_MODEL || 'gemini-2.5-flash' };
+  if ((p === 'gemini' || !p) && process.env.GEMINI_API_KEY) return { provider: 'gemini', model: geminiModelName() };
   return { provider: 'local', model: 'rule-based analyst' };
 }
 
@@ -61,23 +61,46 @@ async function anthropicLoop(history, edition, ctx) {
 }
 
 // ---------------- Gemini generateContent (function calling)
+// Google retires model names over time. If the configured model returns 404, ask the API which models this key can use
+// (ListModels) and switch to the newest "flash" model that supports generateContent. The choice is cached for the process.
+const GEMINI_BASE = () => process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com';
+let geminiModel = null;
+export function geminiModelName() { return geminiModel || process.env.GEMINI_MODEL || 'gemini-2.5-flash'; }
+export function pickGeminiModel(models) {
+  const ok = (models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace(/^models\//, ''));
+  const score = (n) => {
+    const v = parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    return v * 100 + (/flash/.test(n) ? 20 : 0) + (/lite|preview|exp|tts|image|live|audio|thinking/.test(n) ? -30 : 0) + (/latest/.test(n) ? 5 : 0);
+  };
+  return ok.filter((n) => /^gemini/.test(n)).sort((a, b) => score(b) - score(a))[0] || null;
+}
+async function discoverGeminiModel() {
+  const res = await fetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } });
+  if (!res.ok) throw new Error(`Gemini ListModels ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const pick = pickGeminiModel((await res.json()).models);
+  if (!pick) throw new Error('Gemini: no model with generateContent is available for this API key');
+  geminiModel = pick;
+  console.log(`[ai] Gemini model "${process.env.GEMINI_MODEL || 'gemini-2.5-flash'}" unavailable; using "${pick}"`);
+  return pick;
+}
+const geminiTools = () => [{ functionDeclarations: TOOL_DEFS.map((t) => (Object.keys(t.parameters.properties || {}).length
+  ? { name: t.name, description: t.description, parameters: t.parameters } : { name: t.name, description: t.description })) }];
+
 async function geminiLoop(history, edition, ctx) {
   const contents = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   const calls = [];
-  const model = providerInfo().model;
+  let retried = false;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await fetch(`${process.env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com'}/v1beta/models/${model}:generateContent`, {
+    const res = await fetch(`${GEMINI_BASE()}/v1beta/models/${geminiModelName()}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents,
-        tools: [{ functionDeclarations: TOOL_DEFS.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
-        generationConfig: { temperature: 0.2 },
-      }),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents, tools: geminiTools(), generationConfig: { temperature: 0.2 } }),
     });
-    if (!res.ok) throw new Error(`Gemini API ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (res.status === 404 && !retried) { retried = true; await discoverGeminiModel(); step--; continue; }
+    if (!res.ok) throw new Error(`Gemini API ${res.status} (${geminiModelName()}): ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
     const parts = data.candidates?.[0]?.content?.parts || [];
+    if (!parts.length) throw new Error(`Gemini returned no content (${data.candidates?.[0]?.finishReason || data.promptFeedback?.blockReason || 'unknown'})`);
     contents.push({ role: 'model', parts });
     const fcs = parts.filter((p) => p.functionCall);
     if (!fcs.length) return { text: parts.map((p) => p.text || '').join('\n'), calls };
@@ -123,13 +146,13 @@ export async function chat({ conversationId, message, edition = 'AMD27' }) {
     const parsedCtx = lastCtx ? safeParse(lastCtx) : {};
     out = localAnalyst({ message, edition, ctx: parsedCtx?.context || {}, conversationId });
   }
-  const meta = JSON.stringify({ mode, model: mode === 'local' ? 'rule-based analyst' : info.model, tool_calls: out.tool_calls, context: out.context || null, fallbackReason,
+  const meta = JSON.stringify({ mode, model: mode === 'local' ? 'rule-based analyst' : providerInfo().model, tool_calls: out.tool_calls, context: out.context || null, fallbackReason,
     proposal_ids: (out.proposals || []).map((p) => p.proposal_id) });
   run('INSERT INTO ai_messages (conversation_id, role, content, meta, created_at) VALUES (?,?,?,?,?)', [conversationId, 'assistant', out.answer, meta, now()]);
   // persist chat history
   const { save } = await import('../db.js');
   save();
-  return { conversation_id: conversationId, mode, model: mode === 'local' ? 'rule-based analyst' : info.model, fallback_reason: fallbackReason,
+  return { conversation_id: conversationId, mode, model: mode === 'local' ? 'rule-based analyst' : providerInfo().model, fallback_reason: fallbackReason,
     answer: out.answer, tool_calls: out.tool_calls, proposals: out.proposals || [], citations: out.citations || [] };
 }
 

@@ -4,7 +4,7 @@ import http from 'node:http';
 import { ensureSeeded } from '../server/seed.js';
 let step = 0; const seen = [];
 const srv = http.createServer((req, res) => { let b=''; req.on('data', d=>b+=d); req.on('end', () => {
-  const body = JSON.parse(b); seen.push({url:req.url, body});
+  const body = b ? JSON.parse(b) : {}; seen.push({url:req.url, body});
   res.setHeader('content-type','application/json');
   if (req.url.startsWith('/v1/messages')) {
     const last = body.messages[body.messages.length-1];
@@ -14,7 +14,13 @@ const srv = http.createServer((req, res) => { let b=''; req.on('data', d=>b+=d);
     }
     return res.end(JSON.stringify({ stop_reason:'tool_use', content:[{type:'tool_use', id:'tu1', name:'get_overview', input:{edition:'AMD27'}}] }));
   }
-  // gemini
+  // gemini: simulate a retired model name -> 404, then ListModels discovery
+  if (req.method === 'GET' && req.url.startsWith('/v1beta/models')) return res.end(JSON.stringify({ models: [
+    { name: 'models/gemini-2.0-flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.0-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+    { name: 'models/gemini-3.0-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] } ] }));
+  if (req.url.includes('gemini-2.5-flash')) { res.statusCode = 404; return res.end(JSON.stringify({ error: { code: 404, message: 'model not found' } })); }
   const last = body.contents[body.contents.length-1];
   if (last.parts[0].functionResponse) { const r=last.parts[0].functionResponse.response.result; return res.end(JSON.stringify({candidates:[{content:{role:'model',parts:[{text:`Gemini: ${r.campaigns.length} campaigns, worst ${r.campaigns.find(c=>c.health.verdict==='stop').id}`}]}}]})); }
   return res.end(JSON.stringify({candidates:[{content:{role:'model',parts:[{functionCall:{name:'get_campaign_metrics',args:{edition:'AMD27'}}}]}}]}));
