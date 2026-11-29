@@ -13,6 +13,8 @@ const SUGGEST = {
 function Proposal({ p, onDecided }) {
   const [state, setState] = useState(!p.status || p.status === 'pending_user_approval' ? 'pending' : p.status);
   const [busy, setBusy] = useState(false);
+  const [secs, setSecs] = useState(0);
+  useEffect(() => { if (!busy) return; setSecs(0); const t0 = Date.now(); const iv = setInterval(() => setSecs(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(iv); }, [busy]);
   const [err, setErr] = useState(null);
   const decide = async (d) => {
     setBusy(true); setErr(null);
@@ -59,6 +61,8 @@ export default function AIPanel({ ai, onClose }) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [secs, setSecs] = useState(0);
+  useEffect(() => { if (!busy) return; setSecs(0); const t0 = Date.now(); const iv = setInterval(() => setSecs(Math.round((Date.now() - t0) / 1000)), 1000); return () => clearInterval(iv); }, [busy]);
   const end = useRef(null);
 
   useEffect(() => {
@@ -110,12 +114,12 @@ export default function AIPanel({ ai, onClose }) {
         ) : (
           <div key={i} className="max-w-full">
             <div className="rounded-2xl rounded-bl-sm bg-slate-50 border border-slate-100 px-3 py-2"><Markdown text={m.content} /></div>
-            {m.meta?.fallbackReason && <div className="text-[11px] text-amber-600 mt-1">LLM unavailable ({m.meta.fallbackReason.slice(0, 80)}…) — answered by the local analyst.</div>}
+            {m.meta?.fallbackReason && <div className="text-[11px] text-indigo-600 mt-1">LLM unavailable ({m.meta.fallbackReason.slice(0, 160)}) — answered by the local analyst. Click “New chat” after fixing.</div>}
             <ToolTrace calls={m.meta?.tool_calls} />
             {(m.proposals || []).map((p) => <Proposal key={p.proposal_id || p.id} p={p} onDecided={() => bump()} />)}
           </div>
         ))}
-        {busy && <div className="text-xs text-slate-400 flex items-center gap-2"><span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" /> Querying the database…</div>}
+        {busy && <div className="text-xs text-slate-400 flex items-center gap-2"><span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-400 border-t-transparent" /> Querying the database · {secs}s{secs > 8 ? ' · the LLM is chaining tool calls' : ''}</div>}
         <div ref={end} />
       </div>
       {msgs.length > 0 && (

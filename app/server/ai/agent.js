@@ -6,7 +6,22 @@ import { all, run, now, get } from '../db.js';
 import { TOOL_DEFS, executeTool } from './tools.js';
 import { localAnalyst } from './local.js';
 
-const MAX_STEPS = 8;
+const MAX_STEPS = 6;
+// Latency guards: each LLM call and the whole answer have a time limit; on timeout the local analyst answers instead.
+const CALL_TIMEOUT_MS = Number(process.env.LLM_CALL_TIMEOUT_MS) || 15000;
+const TOTAL_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) || 25000;
+function timedFetch(url, opts, deadline) {
+  const ms = Math.max(1000, Math.min(CALL_TIMEOUT_MS, deadline - Date.now()));
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), ms);
+  return fetch(url, { ...opts, signal: ac.signal })
+    .catch((e) => { throw e.name === 'AbortError' ? new Error(`LLM call timed out after ${Math.round(ms / 1000)} s`) : e; })
+    .finally(() => clearTimeout(t));
+}
+// Smaller tool payloads = fewer tokens = faster answers: drop nulls/empty values.
+function compact(out) {
+  return JSON.stringify(out, (k, v) => (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) ? undefined : v));
+}
 
 export function providerInfo() {
   const p = (process.env.LLM_PROVIDER || '').toLowerCase();
@@ -14,6 +29,25 @@ export function providerInfo() {
   if ((p === 'anthropic' || !p) && process.env.ANTHROPIC_API_KEY) return { provider: 'anthropic', model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5' };
   if ((p === 'gemini' || !p) && process.env.GEMINI_API_KEY) return { provider: 'gemini', model: geminiModelName() };
   return { provider: 'local', model: 'rule-based analyst' };
+}
+
+// A compact, freshly computed snapshot of the edition being viewed (recomputed on every message, so it reflects edits made a
+// second ago). It lets the model answer common questions in ONE call; tools remain available for anything deeper.
+import * as A from '../analytics.js';
+function snapshot(edition) {
+  try {
+    const o = A.overview(edition);
+    const t = o.totals;
+    const camps = o.campaigns.map((c) => [c.id, c.name, c.status, c.owner_name, 'spend ' + c.spend_inr, c.budget_inr != null ? 'budget ' + c.budget_inr : '', 'regs ' + c.registrations,
+      c.attendees != null ? 'attendees ' + c.attendees : (c.projected_attendees != null ? 'proj_att ' + c.projected_attendees : ''), c.cost_per_reg != null ? 'cpr ' + c.cost_per_reg : '',
+      c.pace_index != null ? 'pace ' + c.pace_index : '', 'health ' + c.health.verdict + ' (' + c.health.reasons.join('; ') + ')'].filter(Boolean).join(' | ')).join('\n');
+    return `\nLIVE SNAPSHOT of ${edition} as of ${o.as_of} (computed now from the database):
+goal attendees ${o.target.attendee_goal}${o.target.stretch_attendee_goal ? ' (stretch ' + o.target.stretch_attendee_goal + ')' : ''}, registrations goal ${o.target.registration_goal}, budget ${o.target.budget_inr};
+registrations ${t.registrations}, ${o.event_started ? 'verified attendees ' + t.attendees + ' (walk-ins ' + t.walk_ins + ')' : 'projected attendees ' + t.projected_attendees}, spend ${t.spend_inr}, cost/reg ${t.cost_per_reg};
+open tasks ${o.tasks.open || 0}, overdue ${o.tasks.overdue || 0}.
+Campaigns:\n${camps}
+Use this snapshot for quick answers and cite it; call tools for details (tasks list, trends, funnel, 2025 person-level data, simulations, proposals).`;
+  } catch (e) { return ''; }
 }
 
 function systemPrompt(edition) {
@@ -29,20 +63,21 @@ Rules:
 5. Definitions: attendees = distinct external people with admitted+verified check-in; registrations = distinct external registrants; impressions/clicks/sessions are anonymous counts, not people.
 6. For recommendations say what to scale / change / stop, reference the strategy thresholds (get_strategies), and quantify expected impact (simulate_reallocation when moving budget).
 7. When the user asks to act, or agrees to a recommendation, call propose_task. Tasks are only created after the user clicks Approve in the UI - tell them that.
-8. Be concise: short paragraphs or bullets, INR as Rs with Indian digit grouping.`;
+8. Be concise: short paragraphs or bullets, INR as Rs with Indian digit grouping.` + snapshot(edition);
 }
 
 // ---------------- Anthropic Messages API (tool use)
-async function anthropicLoop(history, edition, ctx) {
+async function anthropicLoop(history, edition, ctx, deadline) {
   const tools = TOOL_DEFS.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
   const messages = history.map((m) => ({ role: m.role, content: m.content }));
   const calls = [];
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await fetch(`${process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'}/v1/messages`, {
+    if (Date.now() > deadline) throw new Error(`LLM took longer than ${TOTAL_TIMEOUT_MS / 1000} s`);
+    const res = await timedFetch(`${process.env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com'}/v1/messages`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({ model: providerInfo().model, max_tokens: 1500, system: systemPrompt(edition), tools, messages }),
-    });
+    }, deadline);
     if (!res.ok) throw new Error(`Anthropic API ${res.status}: ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
     messages.push({ role: 'assistant', content: data.content });
@@ -53,7 +88,7 @@ async function anthropicLoop(history, edition, ctx) {
     const results = uses.map((u) => {
       const out = safeExec(u.name, u.input, ctx);
       calls.push({ tool: u.name, args: u.input, result: out });
-      return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(out).slice(0, 60000) };
+      return { type: 'tool_result', tool_use_id: u.id, content: compact(out).slice(0, 40000) };
     });
     messages.push({ role: 'user', content: results });
   }
@@ -75,7 +110,7 @@ export function pickGeminiModel(models) {
   return ok.filter((n) => /^gemini/.test(n)).sort((a, b) => score(b) - score(a))[0] || null;
 }
 async function discoverGeminiModel() {
-  const res = await fetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } });
+  const res = await timedFetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } }, Date.now() + 10000);
   if (!res.ok) throw new Error(`Gemini ListModels ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const pick = pickGeminiModel((await res.json()).models);
   if (!pick) throw new Error('Gemini: no model with generateContent is available for this API key');
@@ -86,17 +121,41 @@ async function discoverGeminiModel() {
 const geminiTools = () => [{ functionDeclarations: TOOL_DEFS.map((t) => (Object.keys(t.parameters.properties || {}).length
   ? { name: t.name, description: t.description, parameters: t.parameters } : { name: t.name, description: t.description })) }];
 
-async function geminiLoop(history, edition, ctx) {
+// Gemini 2.5+/3.x "think" before answering by default, which adds many seconds per tool round. Keep thinking minimal;
+// if a model rejects the setting, retry once without it.
+// thinking settings tried in order; if a model rejects one (HTTP 400 mentioning thinking) the next is used and remembered.
+const THINK_CHAIN = { g3: [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, null], g25: [{ thinkingBudget: 0 }, null] };
+let thinkIdx = 0;
+function geminiThinkingConfig(model) {
+  const chain = /gemini-[3-9]/.test(model) ? THINK_CHAIN.g3 : /gemini-2\.5-flash/.test(model) ? THINK_CHAIN.g25 : [null];
+  return chain[Math.min(thinkIdx, chain.length - 1)];
+}
+function geminiGenConfig(model) {
+  const thinkingConfig = geminiThinkingConfig(model);
+  // Google advises keeping Gemini 3+ at its default temperature (lower values can cause looping); older models get 0.2.
+  return { ...(/gemini-[3-9]/.test(model) ? {} : { temperature: 0.2 }), maxOutputTokens: 1200, ...(thinkingConfig ? { thinkingConfig } : {}) };
+}
+
+async function geminiLoop(history, edition, ctx, deadline) {
   const contents = history.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
   const calls = [];
   let retried = false;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const res = await fetch(`${GEMINI_BASE()}/v1beta/models/${geminiModelName()}:generateContent`, {
+    if (Date.now() > deadline) throw new Error(`LLM took longer than ${TOTAL_TIMEOUT_MS / 1000} s`);
+    const model = geminiModelName();
+    const gen = geminiGenConfig(model);
+    const res = await timedFetch(`${GEMINI_BASE()}/v1beta/models/${model}:generateContent`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents, tools: geminiTools(), generationConfig: { temperature: 0.2 } }),
-    });
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt(edition) }] }, contents, tools: geminiTools(), generationConfig: gen }),
+    }, deadline);
     if (res.status === 404 && !retried) { retried = true; await discoverGeminiModel(); step--; continue; }
+    if (res.status === 400 && gen.thinkingConfig) {
+      const txt = await res.text();
+      if (/thinking/i.test(txt)) { thinkIdx++; step--; continue; }
+      throw new Error(`Gemini API 400 (${model}): ${txt.slice(0, 300)}`);
+    }
+    if (res.status === 429) throw new Error(`Gemini rate limit (429) on ${model}: free-tier quota reached, try again in a minute or set GEMINI_MODEL to a lighter model`);
     if (!res.ok) throw new Error(`Gemini API ${res.status} (${geminiModelName()}): ${(await res.text()).slice(0, 300)}`);
     const data = await res.json();
     const parts = data.candidates?.[0]?.content?.parts || [];
@@ -107,8 +166,8 @@ async function geminiLoop(history, edition, ctx) {
     contents.push({ role: 'user', parts: fcs.map((p) => {
       const out = safeExec(p.functionCall.name, p.functionCall.args || {}, ctx);
       calls.push({ tool: p.functionCall.name, args: p.functionCall.args, result: out });
-      const str = JSON.stringify(out);
-      const result = str.length > 60000 ? { truncated: true, preview: str.slice(0, 50000) } : out;
+      const str = compact(out);
+      const result = str.length > 40000 ? { truncated: true, preview: str.slice(0, 40000) } : JSON.parse(str);
       return { functionResponse: { name: p.functionCall.name, response: { result } } };
     }) });
   }
@@ -133,8 +192,9 @@ export async function chat({ conversationId, message, edition = 'AMD27' }) {
   let out, mode = info.provider, fallbackReason = null;
   if (info.provider !== 'local') {
     try {
-      const history = [...prior.map((m) => ({ role: m.role, content: m.content })), { role: 'user', content: message }];
-      const r = info.provider === 'anthropic' ? await anthropicLoop(history, edition, ctx) : await geminiLoop(history, edition, ctx);
+      const history = [...prior.slice(-6).map((m) => ({ role: m.role, content: m.content.slice(0, 1500) })), { role: 'user', content: message }];
+      const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+      const r = info.provider === 'anthropic' ? await anthropicLoop(history, edition, ctx, deadline) : await geminiLoop(history, edition, ctx, deadline);
       out = { answer: r.text, tool_calls: r.calls.map((c) => ({ tool: c.tool, args: c.args })),
         proposals: r.calls.filter((c) => c.tool === 'propose_task' && c.result?.proposal_id).map((c) => c.result), context: null };
     } catch (e) {
@@ -162,4 +222,33 @@ export function conversation(conversationId) {
   const msgs = all('SELECT id, role, content, meta, created_at FROM ai_messages WHERE conversation_id=? ORDER BY id', [conversationId]);
   const props = all('SELECT * FROM ai_proposals WHERE conversation_id=? ORDER BY id', [conversationId]).map((p) => ({ ...p, payload: JSON.parse(p.payload) }));
   return { conversation_id: conversationId, messages: msgs.map((m) => ({ ...m, meta: safeParse(m.meta) })), proposals: props };
+}
+
+
+// GET /api/ai/diagnose : measures the LLM path step by step (no secrets returned)
+export async function diagnoseLLM() {
+  const info = providerInfo();
+  const out = { provider: info.provider, model: info.model, key_present: !!(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY), timeouts_ms: { call: CALL_TIMEOUT_MS, total: TOTAL_TIMEOUT_MS } };
+  if (info.provider !== 'gemini') return { ...out, note: 'Diagnostics implemented for Gemini; provider is ' + info.provider };
+  const H = { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY };
+  let t = Date.now();
+  try {
+    const r = await timedFetch(`${GEMINI_BASE()}/v1beta/models?pageSize=200`, { headers: H }, Date.now() + 10000);
+    const j = await r.json();
+    out.list_models = { status: r.status, ms: Date.now() - t, available: (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent')).map((m) => m.name.replace('models/', '')).filter((n) => /^gemini/.test(n)), auto_pick: pickGeminiModel(j.models) };
+  } catch (e) { out.list_models = { error: e.message, ms: Date.now() - t }; }
+  for (const [name, body] of [
+    ['ping', { contents: [{ role: 'user', parts: [{ text: 'Reply with the word OK.' }] }], generationConfig: geminiGenConfig(geminiModelName()) }],
+    ['tool_round', { systemInstruction: { parts: [{ text: systemPrompt('AMD27') }] }, contents: [{ role: 'user', parts: [{ text: 'Which tasks are overdue?' }] }], tools: geminiTools(), generationConfig: geminiGenConfig(geminiModelName()) }],
+  ]) {
+    t = Date.now();
+    try {
+      const r = await timedFetch(`${GEMINI_BASE()}/v1beta/models/${geminiModelName()}:generateContent`, { method: 'POST', headers: H, body: JSON.stringify(body) }, Date.now() + CALL_TIMEOUT_MS);
+      const txt = await r.text();
+      let summary = txt.slice(0, 240);
+      try { const j = JSON.parse(txt); const p = j.candidates?.[0]?.content?.parts || []; summary = p.map((x) => x.text ? 'text: ' + x.text.slice(0, 80) : x.functionCall ? 'functionCall: ' + x.functionCall.name : '').join(' / ') || summary; } catch {}
+      out[name] = { status: r.status, ms: Date.now() - t, model: geminiModelName(), result: summary };
+    } catch (e) { out[name] = { error: e.message, ms: Date.now() - t }; }
+  }
+  return out;
 }

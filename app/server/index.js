@@ -5,7 +5,7 @@ import express from 'express';
 import { all, get, run, tx, now, log, APP_ROOT } from './db.js';
 import { ensureSeeded } from './seed.js';
 import * as A from './analytics.js';
-import { chat, conversation, providerInfo } from './ai/agent.js';
+import { chat, conversation, providerInfo, diagnoseLLM } from './ai/agent.js';
 import { decideProposal } from './ai/tools.js';
 
 const app = express();
@@ -218,6 +218,7 @@ app.delete('/api/tasks/:id', wrap((req) => {
 
 // ---------------------------------------------------------------- AI
 app.get('/api/ai/status', wrap(() => providerInfo()));
+app.get('/api/ai/diagnose', wrap(() => diagnoseLLM()));
 app.post('/api/ai/chat', wrap(async (req) => {
   const { message, conversation_id, edition } = req.body || {};
   if (!message || !String(message).trim()) throw bad('Message is required');

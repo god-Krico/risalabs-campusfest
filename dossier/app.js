@@ -501,8 +501,8 @@
     if (who === 'u') { d.className = 'msg-u'; d.textContent = html; }
     else {
       d.className = 'msg-a'; d.innerHTML = md(html);
-      if (meta && meta.tool_calls && meta.tool_calls.length) d.insertAdjacentHTML('beforeend', '<div class="msg-meta"><details><summary>' + meta.tool_calls.length + ' DATABASE QUER' + (meta.tool_calls.length > 1 ? 'IES' : 'Y') + ' · ' + esc((meta.mode || '').toUpperCase()) + '</summary>' + meta.tool_calls.map(function (t) { return '<div>' + esc(t.tool) + ' ' + esc(JSON.stringify(t.args || {})) + '</div>'; }).join('') + '</details></div>');
-      if (meta && meta.fallback_reason) d.insertAdjacentHTML('beforeend', '<div class="msg-meta acc">LLM unavailable, answered by the local analyst.</div>');
+      if (meta && meta.tool_calls && meta.tool_calls.length) d.insertAdjacentHTML('beforeend', '<div class="msg-meta"><details><summary>' + meta.tool_calls.length + ' DATABASE QUER' + (meta.tool_calls.length > 1 ? 'IES' : 'Y') + ' · ' + esc((meta.mode || '').toUpperCase()) + (meta.secs ? ' · ' + meta.secs + ' S' : '') + '</summary>' + meta.tool_calls.map(function (t) { return '<div>' + esc(t.tool) + ' ' + esc(JSON.stringify(t.args || {})) + '</div>'; }).join('') + '</details></div>');
+      if (meta && meta.fallback_reason) d.insertAdjacentHTML('beforeend', '<div class="msg-meta acc">LLM unavailable (' + esc(meta.fallback_reason.slice(0, 90)) + '), answered by the local analyst.</div>');
       (proposals || []).forEach(function (p) { d.appendChild(propCard(p)); });
     }
     $('#chat-log').appendChild(d); $('#chat-log').scrollTop = 1e9;
@@ -528,15 +528,16 @@
     q = (q || '').trim(); if (!q || chat.busy) return;
     if (chat.ok === false) { chatOffline(); return; }
     $('#chat-in').value = ''; addMsg('u', q); chat.busy = true;
-    var t = document.createElement('div'); t.className = 'typing'; t.textContent = 'QUERYING THE DATABASE…'; $('#chat-log').appendChild(t);
+    var t = document.createElement('div'); t.className = 'typing'; var t0 = Date.now(); t.textContent = 'QUERYING THE DATABASE…'; $('#chat-log').appendChild(t);
+    var tick = setInterval(function () { var sec = Math.round((Date.now() - t0) / 1000); t.textContent = 'QUERYING THE DATABASE · ' + sec + ' S' + (sec > 8 ? ' · THE LLM IS CHAINING TOOL CALLS' : ''); }, 1000);
     fetch('/api/ai/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ message: q, conversation_id: chat.conv || undefined, edition: chat.ed }) })
       .then(function (r) { return r.json(); }).then(function (r) {
-        t.remove(); chat.busy = false;
+        clearInterval(tick); t.remove(); chat.busy = false;
         if (r.error) { addMsg('a', 'Error: ' + r.error); return; }
         chat.conv = r.conversation_id;
         $('#chat-mode').textContent = r.mode === 'local' ? 'LOCAL ANALYST' : (r.mode + ' · ' + r.model).toUpperCase();
-        addMsg('a', r.answer, { tool_calls: r.tool_calls, mode: r.mode, fallback_reason: r.fallback_reason }, r.proposals);
-      }).catch(function (e) { t.remove(); chat.busy = false; addMsg('a', 'Could not reach the server: ' + e.message); });
+        addMsg('a', r.answer, { tool_calls: r.tool_calls, mode: r.mode, fallback_reason: r.fallback_reason, secs: Math.round((Date.now() - t0) / 100) / 10 }, r.proposals);
+      }).catch(function (e) { clearInterval(tick); t.remove(); chat.busy = false; addMsg('a', 'Could not reach the server: ' + e.message); });
   }
   function wireChat() {
     $('#nav-ai').addEventListener('click', chatOpen);
